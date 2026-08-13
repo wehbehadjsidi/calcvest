@@ -1,0 +1,456 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Calcvest</title>
+  <style>
+    :root {
+      color-scheme: light dark;
+      --page:        #f9f9f7;
+      --surface:     #fcfcfb;
+      --text:        #0b0b0b;
+      --text-2:      #52514e;
+      --muted:       #898781;
+      --grid:        #e1e0d9;
+      --axis:        #c3c2b7;
+      --border:      rgba(11,11,11,0.10);
+      --series-1:    #2a78d6;  /* fitted curve (blue) */
+      --series-2:    #eb6834;  /* momentum (orange) */
+      --inflection:  #4a3aa7;  /* violet */
+      --raw:         #898781;  /* raw data dots */
+      --good:        #0ca30c;
+      --shadow:      rgba(11,11,11,0.06);
+    }
+    @media (prefers-color-scheme: dark) {
+      :root {
+        --page:      #0d0d0d;
+        --surface:   #1a1a19;
+        --text:      #ffffff;
+        --text-2:    #c3c2b7;
+        --muted:     #898781;
+        --grid:      #2c2c2a;
+        --axis:      #383835;
+        --border:    rgba(255,255,255,0.10);
+        --series-1:  #3987e5;
+        --series-2:  #d95926;
+        --inflection:#9085e9;
+        --raw:       #898781;
+        --shadow:    rgba(0,0,0,0.4);
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: var(--page);
+      color: var(--text);
+      line-height: 1.5;
+    }
+    .wrap { max-width: 960px; margin: 0 auto; padding: 24px 20px 64px; }
+    header h1 { margin: 0 0 4px; font-size: 1.6rem; letter-spacing: -0.01em; }
+    header p { margin: 0; color: var(--text-2); }
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 18px;
+      margin-top: 20px;
+      box-shadow: 0 1px 2px var(--shadow);
+    }
+    .card h2 { margin: 0 0 12px; font-size: 1.05rem; }
+    .row { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-end; }
+    .field { display: flex; flex-direction: column; gap: 4px; }
+    .field label { font-size: 0.8rem; color: var(--text-2); }
+    select, input, button {
+      font: inherit;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--page);
+      color: var(--text);
+    }
+    input[type="number"] { width: 90px; }
+    button {
+      cursor: pointer;
+      background: var(--series-1);
+      color: #fff;
+      border-color: transparent;
+      font-weight: 600;
+    }
+    button.secondary { background: var(--page); color: var(--text); }
+    button:disabled { opacity: 0.5; cursor: default; }
+    .tabs { display: flex; gap: 8px; margin-bottom: 12px; }
+    .tabs button {
+      background: var(--page); color: var(--text-2); font-weight: 500;
+      border: 1px solid var(--border);
+    }
+    .tabs button[aria-selected="true"] {
+      background: var(--surface); color: var(--text); border-color: var(--series-1);
+    }
+    .hidden { display: none; }
+    .tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(130px, 1fr)); gap: 12px; }
+    .tile { background: var(--page); border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; }
+    .tile .k { font-size: 0.75rem; color: var(--muted); text-transform: uppercase; letter-spacing: 0.03em; }
+    .tile .v { font-size: 1.4rem; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+    figure { margin: 0; }
+    figcaption { font-size: 0.8rem; color: var(--text-2); margin-top: 6px; }
+    svg { width: 100%; height: auto; display: block; }
+    .legend { display: flex; flex-wrap: wrap; gap: 14px; margin: 6px 0 0; font-size: 0.8rem; color: var(--text-2); }
+    .legend span { display: inline-flex; align-items: center; gap: 6px; }
+    .swatch { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+    .swatch.dot { width: 9px; height: 9px; border-radius: 50%; }
+    .explain p { margin: 0 0 10px; }
+    .explain strong { color: var(--text); }
+    .disclaimer {
+      border: 1px solid var(--series-2);
+      background: color-mix(in srgb, var(--series-2) 8%, var(--surface));
+      border-radius: 10px;
+      padding: 10px 14px;
+      font-size: 0.9rem;
+      margin-top: 16px;
+    }
+    .disclaimer strong { color: var(--series-2); }
+    .error { color: #d03b3b; font-size: 0.9rem; margin-top: 8px; }
+    footer { margin-top: 40px; text-align: center; color: var(--muted); font-size: 0.85rem; }
+    .status { color: var(--text-2); font-size: 0.9rem; margin-top: 8px; }
+    .overline { color: var(--muted); font-size: 0.8rem; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <h1>Calcvest</h1>
+      <p>Describe historical price data with polynomial regression &amp; calculus — the fitted curve,
+         momentum (1st derivative), inflection points (2nd derivative), and accumulated value (integral).</p>
+    </header>
+
+    <section class="card">
+      <div class="tabs" role="tablist">
+        <button role="tab" aria-selected="true" data-tab="demo">Demo dataset</button>
+        <button role="tab" aria-selected="false" data-tab="ticker">Live ticker</button>
+      </div>
+
+      <div id="tab-demo">
+        <div class="row">
+          <div class="field">
+            <label for="demo">Dataset</label>
+            <select id="demo">
+              <option value="steady">Steady growth</option>
+              <option value="volatile">Volatile</option>
+              <option value="cyclical">Cyclical</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="degree-demo">Polynomial degree</label>
+            <input type="number" id="degree-demo" min="1" max="8" value="3" />
+          </div>
+          <div class="field">
+            <button id="run-demo">Analyze</button>
+          </div>
+        </div>
+      </div>
+
+      <div id="tab-ticker" class="hidden">
+        <div class="row">
+          <div class="field">
+            <label for="ticker">Ticker</label>
+            <input type="text" id="ticker" placeholder="AAPL" style="width:110px" />
+          </div>
+          <div class="field">
+            <label for="degree-ticker">Polynomial degree</label>
+            <input type="number" id="degree-ticker" min="1" max="8" value="3" />
+          </div>
+          <div class="field">
+            <button id="run-ticker">Fetch &amp; analyze</button>
+          </div>
+        </div>
+        <p class="overline" style="margin-top:10px">
+          Uses the <code>ALPHA_VANTAGE_KEY</code> configured in the server's <code>backend/.env</code>.
+          Free keys are rate-limited (~25 requests/day).
+        </p>
+      </div>
+      <div id="error" class="error hidden"></div>
+      <div id="status" class="status hidden"></div>
+    </section>
+
+    <div id="results" class="hidden">
+      <div class="disclaimer">
+        <strong>Educational analysis, not a prediction.</strong>
+        Calcvest describes what historical data <em>did</em> using calculus. It does not forecast future prices.
+      </div>
+
+      <section class="card">
+        <h2>Summary</h2>
+        <div class="tiles" id="tiles"></div>
+      </section>
+
+      <section class="card">
+        <h2>Fitted curve</h2>
+        <figure>
+          <div id="chart-fit"></div>
+          <div class="legend">
+            <span><span class="swatch dot" style="background:var(--raw)"></span>Actual prices</span>
+            <span><span class="swatch" style="background:var(--series-1)"></span>Fitted curve</span>
+            <span><span class="swatch dot" style="background:var(--inflection)"></span>Inflection point</span>
+          </div>
+          <figcaption>Blue is the degree-<span id="cap-degree">3</span> regression fit. The shaded area is the
+            definite integral (accumulated value) over the analysis window.</figcaption>
+        </figure>
+      </section>
+
+      <section class="card">
+        <h2>Momentum (1st derivative)</h2>
+        <figure>
+          <div id="chart-mom"></div>
+          <div class="legend">
+            <span><span class="swatch" style="background:var(--series-2)"></span>Momentum</span>
+            <span><span class="swatch" style="background:var(--axis)"></span>Zero (flat)</span>
+          </div>
+          <figcaption>Above zero, the fitted curve is rising; below zero, falling. Where it crosses zero the
+            curve turns.</figcaption>
+        </figure>
+      </section>
+
+      <section class="card explain">
+        <h2>Explain it to me</h2>
+        <div id="explain"></div>
+      </section>
+    </div>
+
+    <footer>
+      Educational analysis, not a prediction.
+    </footer>
+  </div>
+
+  <script>
+    // ---------- Demo datasets (deterministic, ~30 trading days) ----------
+    function seededNoise(seed) {
+      // simple deterministic pseudo-random in [-1, 1]
+      let s = seed;
+      return () => {
+        s = (s * 9301 + 49297) % 233280;
+        return (s / 233280) * 2 - 1;
+      };
+    }
+    function makeDataset(kind) {
+      const n = 30;
+      const rnd = seededNoise(kind === "steady" ? 7 : kind === "volatile" ? 42 : 99);
+      const out = [];
+      for (let i = 0; i < n; i++) {
+        let v;
+        if (kind === "steady") {
+          v = 100 + i * 1.6 + rnd() * 1.2;
+        } else if (kind === "volatile") {
+          v = 100 + i * 0.4 + rnd() * 9 + Math.sin(i / 2) * 4;
+        } else { // cyclical
+          v = 120 + Math.sin(i / 3.2) * 14 + rnd() * 1.5;
+        }
+        out.push(Math.round(v * 100) / 100);
+      }
+      return out;
+    }
+
+    // ---------- Tiny SVG chart helpers (no external libraries) ----------
+    const W = 720, H = 300, PAD = { l: 46, r: 16, t: 14, b: 28 };
+    function scales(xs, ys) {
+      const xmin = Math.min(...xs), xmax = Math.max(...xs);
+      const ymin = Math.min(...ys), ymax = Math.max(...ys);
+      const ypad = (ymax - ymin) * 0.08 || 1;
+      const y0 = ymin - ypad, y1 = ymax + ypad;
+      const sx = x => PAD.l + (xmax === xmin ? 0 : (x - xmin) / (xmax - xmin)) * (W - PAD.l - PAD.r);
+      const sy = y => H - PAD.b - (y1 === y0 ? 0 : (y - y0) / (y1 - y0)) * (H - PAD.t - PAD.b);
+      return { sx, sy, xmin, xmax, y0, y1 };
+    }
+    function fmt(v) {
+      if (Math.abs(v) >= 1000) return v.toFixed(0);
+      if (Math.abs(v) >= 10) return v.toFixed(1);
+      return v.toFixed(2);
+    }
+    function axes(s) {
+      let g = "";
+      // horizontal gridlines + y labels (4 ticks)
+      for (let t = 0; t <= 4; t++) {
+        const yv = s.y0 + (s.y1 - s.y0) * (t / 4);
+        const y = s.sy(yv);
+        g += `<line x1="${PAD.l}" y1="${y}" x2="${W - PAD.r}" y2="${y}" stroke="var(--grid)" stroke-width="1"/>`;
+        g += `<text x="${PAD.l - 6}" y="${y + 4}" text-anchor="end" font-size="11" fill="var(--muted)">${fmt(yv)}</text>`;
+      }
+      // x axis label ends
+      g += `<text x="${PAD.l}" y="${H - 8}" font-size="11" fill="var(--muted)">day 0</text>`;
+      g += `<text x="${W - PAD.r}" y="${H - 8}" text-anchor="end" font-size="11" fill="var(--muted)">day ${s.xmax}</text>`;
+      return g;
+    }
+    function path(xs, ys, s, color, width) {
+      const d = xs.map((x, i) => `${i ? "L" : "M"}${s.sx(x).toFixed(1)},${s.sy(ys[i]).toFixed(1)}`).join(" ");
+      return `<path d="${d}" fill="none" stroke="${color}" stroke-width="${width}" stroke-linejoin="round" stroke-linecap="round"/>`;
+    }
+    function svg(inner) {
+      return `<svg viewBox="0 0 ${W} ${H}" role="img" preserveAspectRatio="xMidYMid meet"
+        style="background:var(--surface)">${inner}</svg>`;
+    }
+
+    function renderFit(xs, actual, fitted, inflections, windowRange) {
+      const s = scales(xs, actual.concat(fitted));
+      let inner = axes(s);
+      // integral shaded area under the fitted curve within the window
+      const [wa, wb] = windowRange;
+      const winXs = xs.filter(x => x >= wa && x <= wb);
+      if (winXs.length > 1) {
+        const base = s.sy(s.y0);
+        let d = `M ${s.sx(winXs[0])},${base}`;
+        winXs.forEach(x => { d += ` L ${s.sx(x)},${s.sy(fitted[x])}`; });
+        d += ` L ${s.sx(winXs[winXs.length - 1])},${base} Z`;
+        inner += `<path d="${d}" fill="var(--series-1)" opacity="0.12"/>`;
+      }
+      // raw dots
+      inner += xs.map((x, i) =>
+        `<circle cx="${s.sx(x).toFixed(1)}" cy="${s.sy(actual[i]).toFixed(1)}" r="3" fill="var(--raw)"/>`
+      ).join("");
+      // fitted curve
+      inner += path(xs, fitted, s, "var(--series-1)", 2.5);
+      // inflection markers (vertical line + dot on the fitted curve)
+      inflections.forEach(ix => {
+        const xr = Math.round(ix);
+        const yv = fitted[Math.min(Math.max(xr, 0), fitted.length - 1)];
+        inner += `<line x1="${s.sx(ix)}" y1="${PAD.t}" x2="${s.sx(ix)}" y2="${H - PAD.b}"
+                   stroke="var(--inflection)" stroke-width="1" stroke-dasharray="4 3" opacity="0.7"/>`;
+        inner += `<circle cx="${s.sx(ix)}" cy="${s.sy(yv)}" r="5" fill="var(--inflection)"
+                   stroke="var(--surface)" stroke-width="2"/>`;
+      });
+      document.getElementById("chart-fit").innerHTML = svg(inner);
+    }
+
+    function renderMomentum(xs, momentum) {
+      const s = scales(xs, momentum.concat([0]));
+      let inner = axes(s);
+      // zero baseline
+      const yz = s.sy(0);
+      inner += `<line x1="${PAD.l}" y1="${yz}" x2="${W - PAD.r}" y2="${yz}" stroke="var(--axis)" stroke-width="1.5"/>`;
+      inner += path(xs, momentum, s, "var(--series-2)", 2.5);
+      document.getElementById("chart-mom").innerHTML = svg(inner);
+    }
+
+    // ---------- Plain-English explanation ----------
+    function explain(actual, res, degree) {
+      const first = actual[0], last = actual[actual.length - 1];
+      const netPct = ((last - first) / Math.abs(first) * 100);
+      const r2 = res.r_squared;
+      const mom = res.momentum;
+      const endMom = mom[mom.length - 1];
+      const startMom = mom[0];
+      const infl = res.inflection_points;
+
+      const fitQuality = r2 >= 0.9 ? "very closely" : r2 >= 0.7 ? "reasonably well" :
+                         r2 >= 0.4 ? "loosely" : "poorly";
+      const trend = netPct > 1 ? "rose" : netPct < -1 ? "fell" : "was roughly flat";
+
+      let p = [];
+      p.push(`Over this window the price <strong>${trend}</strong> — from ${fmt(first)} to ${fmt(last)}
+              (${netPct >= 0 ? "+" : ""}${netPct.toFixed(1)}% net).`);
+      p.push(`A degree-${degree} curve fits the data <strong>${fitQuality}</strong>
+              (R² = ${r2.toFixed(3)}). R² near 1 means the smooth curve captures most of the movement;
+              near 0 means the data is too jumpy for this curve to describe.`);
+      const momWord = endMom > 0.05 ? "rising" : endMom < -0.05 ? "falling" : "nearly flat";
+      p.push(`<strong>Momentum</strong> (the curve's slope) starts at ${fmt(startMom)} and ends at
+              ${fmt(endMom)} — by the end of the window the fitted curve is <strong>${momWord}</strong>.
+              This is a description of the fitted history, not a forecast.`);
+      if (infl.length === 0) {
+        p.push(`No <strong>inflection points</strong> were found inside the window — the curve keeps the
+                same concavity throughout (it doesn't switch between speeding up and slowing down).`);
+      } else {
+        const days = infl.map(i => `day ${i.toFixed(1)}`).join(", ");
+        p.push(`The curve has <strong>${infl.length} inflection point${infl.length > 1 ? "s" : ""}</strong>
+                (${days}) — where its concavity flips, i.e. the momentum stops accelerating and starts
+                decelerating (or vice-versa).`);
+      }
+      p.push(`The shaded <strong>integral</strong> = ${fmt(res.integral)} is the area under the fitted curve
+              over days ${res.window[0]}–${res.window[1]} — a single "accumulated value" number summarizing
+              the level across the window.`);
+      return p.map(t => `<p>${t}</p>`).join("");
+    }
+
+    // ---------- Wiring ----------
+    const $ = id => document.getElementById(id);
+    function showError(msg) { const e = $("error"); e.textContent = msg; e.classList.remove("hidden"); }
+    function clearError() { $("error").classList.add("hidden"); }
+    function setStatus(msg) {
+      const s = $("status");
+      if (!msg) { s.classList.add("hidden"); return; }
+      s.textContent = msg; s.classList.remove("hidden");
+    }
+
+    async function analyze(prices, degree) {
+      const url = `/api/analyze?prices=${encodeURIComponent(prices.join(","))}&degree=${degree}`;
+      const r = await fetch(url);
+      const body = await r.json();
+      if (!r.ok) throw new Error(body.detail || "Analysis failed.");
+      return body;
+    }
+
+    function render(actual, res, degree) {
+      const xs = actual.map((_, i) => i);
+      $("cap-degree").textContent = degree;
+      // tiles
+      $("tiles").innerHTML = [
+        ["R²", res.r_squared.toFixed(3)],
+        ["Integral", fmt(res.integral)],
+        ["Inflection pts", String(res.inflection_points.length)],
+        ["End momentum", fmt(res.momentum[res.momentum.length - 1])],
+        ["Data points", String(actual.length)],
+      ].map(([k, v]) => `<div class="tile"><div class="k">${k}</div><div class="v">${v}</div></div>`).join("");
+      renderFit(xs, actual, res.fitted, res.inflection_points, res.window);
+      renderMomentum(xs, res.momentum);
+      $("explain").innerHTML = explain(actual, res, degree);
+      $("results").classList.remove("hidden");
+    }
+
+    async function runDemo() {
+      clearError(); setStatus("");
+      const degree = parseInt($("degree-demo").value, 10);
+      const data = makeDataset($("demo").value);
+      if (degree >= data.length) { showError(`Degree must be at most ${data.length - 1}.`); return; }
+      try {
+        const res = await analyze(data, degree);
+        render(data, res, degree);
+      } catch (e) { showError(e.message); }
+    }
+
+    async function runTicker() {
+      clearError(); setStatus("");
+      const degree = parseInt($("degree-ticker").value, 10);
+      const ticker = $("ticker").value.trim();
+      if (!ticker) { showError("Enter a ticker symbol."); return; }
+      setStatus(`Fetching ${ticker.toUpperCase()}…`);
+      try {
+        const r = await fetch(`/api/stock/${encodeURIComponent(ticker)}`);
+        const body = await r.json();
+        if (!r.ok) throw new Error(body.detail || "Could not fetch ticker.");
+        const closes = body.closes;
+        if (degree >= closes.length) { throw new Error(`Degree must be at most ${closes.length - 1}.`); }
+        setStatus(`Analyzing ${closes.length} closing prices for ${body.ticker}…`);
+        const res = await analyze(closes, degree);
+        setStatus("");
+        render(closes, res, degree);
+      } catch (e) { setStatus(""); showError(e.message); }
+    }
+
+    // tabs
+    document.querySelectorAll('[role="tab"]').forEach(btn => {
+      btn.addEventListener("click", () => {
+        document.querySelectorAll('[role="tab"]').forEach(b => b.setAttribute("aria-selected", "false"));
+        btn.setAttribute("aria-selected", "true");
+        const tab = btn.dataset.tab;
+        $("tab-demo").classList.toggle("hidden", tab !== "demo");
+        $("tab-ticker").classList.toggle("hidden", tab !== "ticker");
+        clearError(); setStatus("");
+      });
+    });
+    $("run-demo").addEventListener("click", runDemo);
+    $("run-ticker").addEventListener("click", runTicker);
+
+    // analyze the first demo on load so the page isn't empty
+    runDemo();
+  </script>
+</body>
+</html>

@@ -1,13 +1,25 @@
 # backend/main.py
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import FileResponse
+from fastapi.staticfiles import StaticFiles
+from dotenv import load_dotenv
+from urllib.parse import quote
+from pathlib import Path
 import numpy as np
 import requests
 import os
+import re
+
+# Load ALPHA_VANTAGE_KEY (and anything else) from backend/.env.
+# Pointing at the file explicitly means it works no matter which directory
+# uvicorn is launched from — no shell `export` needed.
+load_dotenv(Path(__file__).parent / ".env")
 
 app = FastAPI(title="Calcvest API")
 
-# Allow the frontend (running from a different port/file) to call this API
+# Allow the frontend (running from a different port/file) to call this API.
+# The bundled frontend is same-origin, but this keeps the standalone prototype working.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
@@ -16,6 +28,9 @@ app.add_middleware(
 )
 
 ALPHA_VANTAGE_KEY = os.environ.get("ALPHA_VANTAGE_KEY", "")
+
+# Static frontend lives next to this file in ./static
+STATIC_DIR = Path(__file__).parent / "static"
 
 
 def poly_regression(xs, ys, degree):
@@ -45,30 +60,74 @@ def integral_def(coef, a, b):
 
 
 def inflection_points(coef, degree, x_max):
+    """Real roots of f'' that fall inside the data window [0, x_max].
+
+    Works for any degree: we take the real roots of the second-derivative
+    polynomial numerically rather than special-casing cubics/quartics.
+    """
     d2 = derivative_coeffs(derivative_coeffs(coef))
-    roots = []
-    if degree <= 2:
-        return roots
-    if len(d2) == 2:  # cubic -> linear f''
-        c0, c1 = d2
-        if abs(c1) > 1e-9:
-            roots.append(-c0 / c1)
-    elif len(d2) == 3:  # quartic -> quadratic f''
-        c0, c1, c2 = d2
-        disc = c1 ** 2 - 4 * c2 * c0
-        if abs(c2) > 1e-9 and disc >= 0:
-            sq = disc ** 0.5
-            roots += [(-c1 + sq) / (2 * c2), (-c1 - sq) / (2 * c2)]
-    return sorted(r for r in roots if 0 <= r <= x_max)
+    # f'' is constant (or empty) for degree <= 2 -> no inflection points.
+    if len(d2) < 2:
+        return []
+
+    # np.roots expects highest power first; trim any near-zero leading terms
+    # so the effective degree is correct.
+    highest_first = list(d2)[::-1]
+    while len(highest_first) > 1 and abs(highest_first[0]) < 1e-12:
+        highest_first.pop(0)
+    if len(highest_first) < 2:
+        return []
+
+    roots = np.roots(highest_first)
+    real_roots = [float(r.real) for r in roots if abs(r.imag) < 1e-6]
+    return sorted(r for r in real_roots if 0 <= r <= x_max)
+
+
+def parse_prices(prices: str):
+    """Parse a comma-separated price string into a list of floats, or 400."""
+    raw = [p.strip() for p in prices.split(",") if p.strip() != ""]
+    if len(raw) < 2:
+        raise HTTPException(400, "Provide at least 2 comma-separated prices.")
+    try:
+        return [float(p) for p in raw]
+    except ValueError:
+        raise HTTPException(400, "All prices must be numbers, e.g. '100,101.2,99.8'.")
 
 
 @app.get("/api/analyze")
-def analyze(prices: str, degree: int = 3, window_start: int = 0, window_end: int = 30):
+def analyze(
+    prices: str,
+    degree: int = 3,
+    window_start: int | None = None,
+    window_end: int | None = None,
+):
     """
     prices: comma-separated closing prices, e.g. "100,101.2,99.8,..."
+    degree: polynomial degree (1..len-1)
+    window_start / window_end: integral bounds as data indices; default to the
+        full data range [0, len-1] so the integral describes the actual data
+        rather than an extrapolation.
     """
-    ys = [float(p) for p in prices.split(",")]
+    ys = parse_prices(prices)
     xs = list(range(len(ys)))
+    n = len(ys)
+
+    if degree < 1:
+        raise HTTPException(400, "degree must be at least 1.")
+    if degree > n - 1:
+        raise HTTPException(
+            400, f"degree ({degree}) must be <= number of points - 1 ({n - 1})."
+        )
+
+    # Default the integral window to the real data range; validate if provided.
+    if window_start is None:
+        window_start = 0
+    if window_end is None:
+        window_end = n - 1
+    if window_start < 0 or window_end > n - 1:
+        raise HTTPException(400, f"integral window must lie within [0, {n - 1}].")
+    if window_end < window_start:
+        raise HTTPException(400, "window_end must be >= window_start.")
 
     coef = poly_regression(xs, ys, degree)
     fitted = [eval_poly(coef, x) for x in xs]
@@ -91,15 +150,52 @@ def analyze(prices: str, degree: int = 3, window_start: int = 0, window_end: int
 @app.get("/api/stock/{ticker}")
 def get_stock(ticker: str):
     if not ALPHA_VANTAGE_KEY:
-        raise HTTPException(400, "Set ALPHA_VANTAGE_KEY as an environment variable first.")
+        raise HTTPException(
+            400, "No Alpha Vantage key configured. Set ALPHA_VANTAGE_KEY in backend/.env."
+        )
+
+    ticker = ticker.strip().upper()
+    # Tickers are short alphanumeric symbols (allow . and - for classes/exchanges).
+    if not re.fullmatch(r"[A-Z0-9.\-]{1,10}", ticker):
+        raise HTTPException(400, "Invalid ticker symbol.")
+
     url = (
         f"https://www.alphavantage.co/query"
         f"?function=TIME_SERIES_DAILY&outputsize=compact"
-        f"&symbol={ticker}&apikey={ALPHA_VANTAGE_KEY}"
+        f"&symbol={quote(ticker)}&apikey={quote(ALPHA_VANTAGE_KEY)}"
     )
-    res = requests.get(url, timeout=10).json()
-    series = res.get("Time Series (Daily)")
+
+    try:
+        res = requests.get(url, timeout=10)
+        res.raise_for_status()
+        data = res.json()
+    except requests.exceptions.RequestException as e:
+        raise HTTPException(502, f"Could not reach Alpha Vantage: {e}")
+    except ValueError:
+        raise HTTPException(502, "Alpha Vantage returned an unreadable (non-JSON) response.")
+
+    # Alpha Vantage reports rate limits / errors as data fields, not HTTP errors.
+    if "Error Message" in data:
+        raise HTTPException(400, "Alpha Vantage rejected the ticker symbol.")
+    if "Note" in data or "Information" in data:
+        raise HTTPException(429, data.get("Note") or data.get("Information"))
+
+    series = data.get("Time Series (Daily)")
     if not series:
-        raise HTTPException(502, "No data returned — check ticker or API rate limit.")
-    closes = [float(series[d]["4. close"]) for d in sorted(series.keys())]
+        raise HTTPException(502, "No data returned — check the ticker or API rate limit.")
+
+    try:
+        closes = [float(series[d]["4. close"]) for d in sorted(series.keys())]
+    except (KeyError, ValueError):
+        raise HTTPException(502, "Alpha Vantage data was in an unexpected format.")
+
     return {"ticker": ticker, "closes": closes}
+
+
+# --- Static frontend (mounted last so it doesn't shadow /api routes) ---
+@app.get("/")
+def index():
+    return FileResponse(STATIC_DIR / "index.html")
+
+
+app.mount("/", StaticFiles(directory=STATIC_DIR), name="static")
