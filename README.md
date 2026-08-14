@@ -35,7 +35,7 @@ Calcvest is a single page served by the backend at `http://localhost:8000`:
 Charts are hand-rolled inline SVG (no charting library) and use a colorblind-safe
 palette. The page adapts to the browser's light/dark theme.
 
-*(No screenshots are checked in yet — the description above reflects the current UI.)*
+<!-- SCREENSHOT_PLACEHOLDER -->
 
 ## Features
 
@@ -120,5 +120,4 @@ Calcvest is a focused educational demo. Out of scope for now:
 
 ## License
 
-No license has been chosen yet. Add one (for example, MIT) before sharing or
-distributing this project.
+Released under the [MIT License](LICENSE). Copyright (c) 2026 Wehbee El Hadj Sidi.
