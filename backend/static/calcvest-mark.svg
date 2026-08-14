@@ -1,0 +1,26 @@
+<svg viewBox="0 0 64 64" xmlns="http://www.w3.org/2000/svg">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#12161f"/>
+      <stop offset="100%" stop-color="#1a2030"/>
+    </linearGradient>
+  </defs>
+
+  <!-- background tile -->
+  <rect width="64" height="64" rx="14" fill="url(#bg)"/>
+
+  <!-- zero/reference line -->
+  <line x1="10" y1="42" x2="54" y2="42" stroke="#2a3244" stroke-width="1.5"/>
+
+  <!-- fitted curve: rises, inflects, falls (mirrors the app's own chart) -->
+  <path d="M 10 40 C 18 20, 26 14, 32 22 C 38 30, 46 46, 54 34"
+        fill="none" stroke="#5B8DEF" stroke-width="3.5" stroke-linecap="round"/>
+
+  <!-- momentum tail accent -->
+  <path d="M 34 24 C 40 30, 46 42, 54 34"
+        fill="none" stroke="#E8935B" stroke-width="2" stroke-linecap="round" opacity="0.85"/>
+
+  <!-- inflection point marker -->
+  <circle cx="32" cy="22" r="4" fill="#8B7FD9"/>
+  <circle cx="32" cy="22" r="4" fill="none" stroke="#12161f" stroke-width="1.5"/>
+</svg>
