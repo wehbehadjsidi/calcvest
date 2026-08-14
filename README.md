@@ -35,7 +35,12 @@ Calcvest is a single page served by the backend at `http://localhost:8000`:
 Charts are hand-rolled inline SVG (no charting library) and use a colorblind-safe
 palette. The page adapts to the browser's light/dark theme.
 
-<!-- SCREENSHOT_PLACEHOLDER -->
+The **Compare models** view overlays the degree 1/2/3 fits on one chart, with an
+R² table ranking how closely each describes the data:
+
+![Compare models — three regression fits overlaid on the cyclical demo dataset](docs/compare-models-chart.jpg)
+
+![Compare models — R² table sorted best-to-worst](docs/compare-models-r2.jpg)
 
 ## Features
 
