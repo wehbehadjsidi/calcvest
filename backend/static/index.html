@@ -16,8 +16,9 @@
       --grid:        #e1e0d9;
       --axis:        #c3c2b7;
       --border:      rgba(11,11,11,0.10);
-      --series-1:    #2a78d6;  /* fitted curve (blue) */
-      --series-2:    #eb6834;  /* momentum (orange) */
+      --series-1:    #2a78d6;  /* fitted curve (blue) / linear */
+      --series-2:    #eb6834;  /* momentum (orange) / quadratic */
+      --series-3:    #1baf7a;  /* cubic (aqua) */
       --inflection:  #4a3aa7;  /* violet */
       --raw:         #898781;  /* raw data dots */
       --good:        #0ca30c;
@@ -35,6 +36,7 @@
         --border:    rgba(255,255,255,0.10);
         --series-1:  #3987e5;
         --series-2:  #d95926;
+        --series-3:  #199e70;
         --inflection:#9085e9;
         --raw:       #898781;
         --shadow:    rgba(0,0,0,0.4);
@@ -116,6 +118,13 @@
     footer { margin-top: 40px; text-align: center; color: var(--muted); font-size: 0.85rem; }
     .status { color: var(--text-2); font-size: 0.9rem; margin-top: 8px; }
     .overline { color: var(--muted); font-size: 0.8rem; }
+    input[type="checkbox"] { width: auto; padding: 0; margin: 0; }
+    .cmp-toggle { display: inline-flex; align-items: center; gap: 6px; height: 37px; font-size: 0.85rem; color: var(--text-2); cursor: pointer; }
+    table.cmp { width: 100%; border-collapse: collapse; font-size: 0.92rem; }
+    table.cmp th, table.cmp td { text-align: left; padding: 8px 10px; border-bottom: 1px solid var(--border); }
+    table.cmp th { color: var(--muted); font-weight: 600; font-size: 0.78rem; text-transform: uppercase; letter-spacing: 0.03em; }
+    table.cmp td.num, table.cmp th.num { text-align: right; font-variant-numeric: tabular-nums; }
+    table.cmp .swatch { margin-right: 8px; }
   </style>
 </head>
 <body>
@@ -147,6 +156,10 @@
             <input type="number" id="degree-demo" min="1" max="8" value="3" />
           </div>
           <div class="field">
+            <label for="compare-demo">Compare models</label>
+            <label class="cmp-toggle"><input type="checkbox" id="compare-demo" /> degrees 1–3</label>
+          </div>
+          <div class="field">
             <button id="run-demo">Analyze</button>
           </div>
         </div>
@@ -161,6 +174,10 @@
           <div class="field">
             <label for="degree-ticker">Polynomial degree</label>
             <input type="number" id="degree-ticker" min="1" max="8" value="3" />
+          </div>
+          <div class="field">
+            <label for="compare-ticker">Compare models</label>
+            <label class="cmp-toggle"><input type="checkbox" id="compare-ticker" /> degrees 1–3</label>
           </div>
           <div class="field">
             <button id="run-ticker">Fetch &amp; analyze</button>
@@ -216,6 +233,36 @@
       <section class="card explain">
         <h2>Explain it to me</h2>
         <div id="explain"></div>
+      </section>
+    </div>
+
+    <div id="results-compare" class="hidden">
+      <div class="disclaimer">
+        <strong>Educational analysis, not a prediction.</strong>
+        This compares how closely each model describes the past data. A closer fit is not a better forecast.
+      </div>
+
+      <section class="card">
+        <h2>Compare models</h2>
+        <figure>
+          <div id="chart-compare"></div>
+          <div class="legend">
+            <span><span class="swatch dot" style="background:var(--raw)"></span>Actual prices</span>
+            <span><span class="swatch" style="background:var(--series-1)"></span>Linear (degree 1)</span>
+            <span><span class="swatch" style="background:var(--series-2)"></span>Quadratic (degree 2)</span>
+            <span><span class="swatch" style="background:var(--series-3)"></span>Cubic (degree 3)</span>
+          </div>
+          <figcaption>The same prices fitted three ways, overlaid for comparison.</figcaption>
+        </figure>
+      </section>
+
+      <section class="card">
+        <h2>Goodness of fit (R²)</h2>
+        <table class="cmp" id="compare-table"></table>
+        <p class="overline" style="margin-top:12px">
+          R² measures how much of the price movement each curve captures (1 = perfectly, 0 = not at all).
+          A higher R² fits the history more closely — it does not mean the model predicts better.
+        </p>
       </section>
     </div>
 
@@ -332,6 +379,38 @@
       document.getElementById("chart-mom").innerHTML = svg(inner);
     }
 
+    // ---------- Compare models (degree 1/2/3 overlay) ----------
+    const CMP_COLORS = { 1: "var(--series-1)", 2: "var(--series-2)", 3: "var(--series-3)" };
+
+    function renderCompare(actual, models) {
+      const xs = actual.map((_, i) => i);
+      const allY = actual.concat(...models.map(m => m.fitted));
+      const s = scales(xs, allY);
+      let inner = axes(s);
+      // raw dots underneath the fits for reference
+      inner += xs.map((x, i) =>
+        `<circle cx="${s.sx(x).toFixed(1)}" cy="${s.sy(actual[i]).toFixed(1)}" r="3" fill="var(--raw)"/>`
+      ).join("");
+      models.forEach(m => { inner += path(xs, m.fitted, s, CMP_COLORS[m.degree], 2.5); });
+      document.getElementById("chart-compare").innerHTML = svg(inner);
+
+      // R² table, sorted best-to-worst
+      const sorted = [...models].sort((a, b) => b.r_squared - a.r_squared);
+      const head = `<tr><th>Model</th><th class="num">R²</th><th>Fit</th></tr>`;
+      const rows = sorted.map((m, i) => {
+        const rank = i === 0 ? "best fit" : (i === sorted.length - 1 ? "weakest fit" : "");
+        return `<tr>
+          <td><span class="swatch" style="background:${CMP_COLORS[m.degree]}"></span>${m.name} (degree ${m.degree})</td>
+          <td class="num">${m.r_squared.toFixed(4)}</td>
+          <td>${rank}</td>
+        </tr>`;
+      }).join("");
+      $("compare-table").innerHTML = head + rows;
+
+      $("results").classList.add("hidden");
+      $("results-compare").classList.remove("hidden");
+    }
+
     // ---------- Plain-English explanation ----------
     function explain(actual, res, degree) {
       const first = actual[0], last = actual[actual.length - 1];
@@ -389,6 +468,14 @@
       return body;
     }
 
+    async function compareModels(prices) {
+      const url = `/api/compare?prices=${encodeURIComponent(prices.join(","))}`;
+      const r = await fetch(url);
+      const body = await r.json();
+      if (!r.ok) throw new Error(body.detail || "Compare failed.");
+      return body.models;
+    }
+
     function render(actual, res, degree) {
       const xs = actual.map((_, i) => i);
       $("cap-degree").textContent = degree;
@@ -403,13 +490,22 @@
       renderFit(xs, actual, res.fitted, res.inflection_points, res.window);
       renderMomentum(xs, res.momentum);
       $("explain").innerHTML = explain(actual, res, degree);
+      $("results-compare").classList.add("hidden");
       $("results").classList.remove("hidden");
     }
 
     async function runDemo() {
       clearError(); setStatus("");
-      const degree = parseInt($("degree-demo").value, 10);
       const data = makeDataset($("demo").value);
+      if ($("compare-demo").checked) {
+        if (data.length < 4) { showError("Need at least 4 points to compare models."); return; }
+        try {
+          const models = await compareModels(data);
+          renderCompare(data, models);
+        } catch (e) { showError(e.message); }
+        return;
+      }
+      const degree = parseInt($("degree-demo").value, 10);
       if (degree >= data.length) { showError(`Degree must be at most ${data.length - 1}.`); return; }
       try {
         const res = await analyze(data, degree);
@@ -419,15 +515,24 @@
 
     async function runTicker() {
       clearError(); setStatus("");
-      const degree = parseInt($("degree-ticker").value, 10);
       const ticker = $("ticker").value.trim();
       if (!ticker) { showError("Enter a ticker symbol."); return; }
+      const compareOn = $("compare-ticker").checked;
       setStatus(`Fetching ${ticker.toUpperCase()}…`);
       try {
         const r = await fetch(`/api/stock/${encodeURIComponent(ticker)}`);
         const body = await r.json();
         if (!r.ok) throw new Error(body.detail || "Could not fetch ticker.");
         const closes = body.closes;
+        if (compareOn) {
+          if (closes.length < 4) throw new Error("Need at least 4 closing prices to compare models.");
+          setStatus(`Comparing models for ${body.ticker}…`);
+          const models = await compareModels(closes);
+          setStatus("");
+          renderCompare(closes, models);
+          return;
+        }
+        const degree = parseInt($("degree-ticker").value, 10);
         if (degree >= closes.length) { throw new Error(`Degree must be at most ${closes.length - 1}.`); }
         setStatus(`Analyzing ${closes.length} closing prices for ${body.ticker}…`);
         const res = await analyze(closes, degree);
@@ -447,6 +552,11 @@
         clearError(); setStatus("");
       });
     });
+    // When Compare is on, the single degree is ignored — dim its input to say so.
+    function syncDegreeState(tab) { $(`degree-${tab}`).disabled = $(`compare-${tab}`).checked; }
+    $("compare-demo").addEventListener("change", () => syncDegreeState("demo"));
+    $("compare-ticker").addEventListener("change", () => syncDegreeState("ticker"));
+
     $("run-demo").addEventListener("click", runDemo);
     $("run-ticker").addEventListener("click", runTicker);
 

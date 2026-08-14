@@ -147,6 +147,42 @@ def analyze(
     }
 
 
+COMPARE_DEGREES = [(1, "Linear"), (2, "Quadratic"), (3, "Cubic")]
+
+
+@app.get("/api/compare")
+def compare(prices: str):
+    """Fit degree 1/2/3 regressions to the same data and return each fit + R².
+
+    Reuses poly_regression / eval_poly / r_squared so there's a single source of
+    truth for the math. This is descriptive analysis of historical data, not a
+    prediction.
+    """
+    ys = parse_prices(prices)
+    xs = list(range(len(ys)))
+    n = len(ys)
+
+    # Need at least 4 points so a cubic (degree 3) is well-posed (degree <= n-1).
+    if n < 4:
+        raise HTTPException(
+            400, f"Provide at least 4 prices to compare degree 1-3 (got {n})."
+        )
+
+    models = []
+    for degree, name in COMPARE_DEGREES:
+        coef = poly_regression(xs, ys, degree)
+        models.append(
+            {
+                "degree": degree,
+                "name": name,
+                "fitted": [eval_poly(coef, x) for x in xs],
+                "r_squared": r_squared(xs, ys, coef),
+            }
+        )
+
+    return {"models": models}
+
+
 @app.get("/api/stock/{ticker}")
 def get_stock(ticker: str):
     if not ALPHA_VANTAGE_KEY:
