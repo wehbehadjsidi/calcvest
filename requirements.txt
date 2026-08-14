@@ -1,0 +1,11 @@
+# Calcvest dependencies (pinned to tested versions).
+# Install with:  pip install -r requirements.txt
+
+fastapi==0.139.2
+uvicorn==0.51.0
+numpy==2.5.1
+python-dotenv==1.2.2
+requests==2.34.2
+
+# Testing
+pytest==9.1.1
