@@ -40,7 +40,6 @@ R² table ranking how closely each describes the data:
 
 ![Compare models — three regression fits overlaid on the cyclical demo dataset](docs/compare-models-chart.jpg)
 
-![Compare models — R² table sorted best-to-worst](docs/compare-models-r2.jpg)
 
 ## Features
 
@@ -125,4 +124,4 @@ Calcvest is a focused educational demo. Out of scope for now:
 
 ## License
 
-Released under the [MIT License](LICENSE). Copyright (c) 2026 Wehbee El Hadj Sidi.
+Released under the [MIT License](LICENSE). Copyright (c) 2026 Wehbe El Hadj Sidi.
